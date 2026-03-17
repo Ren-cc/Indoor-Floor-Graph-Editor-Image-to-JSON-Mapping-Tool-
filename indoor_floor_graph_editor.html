@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Indoor Floor Graph Editor</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f2430;
+      --text: #e9edf5;
+      --muted: #aeb7c6;
+      --accent: #6ea8fe;
+      --danger: #ff6b6b;
+      --ok: #7bd88f;
+      --warn: #ffd166;
+      --line: #2d3445;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+    }
+    .sidebar {
+      border-right: 1px solid var(--line);
+      background: linear-gradient(180deg, var(--panel), #11141b);
+      overflow: auto;
+      padding: 14px;
+    }
+    .main {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-width: 0;
+      min-height: 0;
+    }
+    .toolbar, .footer {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .footer {
+      border-top: 1px solid var(--line);
+      border-bottom: none;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .canvas-wrap {
+      position: relative;
+      overflow: hidden;
+      background:
+        linear-gradient(45deg, rgba(255,255,255,0.03) 25%, transparent 25%) -8px 0/16px 16px,
+        linear-gradient(-45deg, rgba(255,255,255,0.03) 25%, transparent 25%) -8px 0/16px 16px,
+        linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.03) 75%) -8px 0/16px 16px,
+        linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.03) 75%) -8px 0/16px 16px,
+        #0a0d12;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 2px 0 10px;
+    }
+    h2 {
+      font-size: 14px;
+      margin: 16px 0 8px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .row-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+    label {
+      font-size: 12px;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 4px;
+    }
+    input, select, button, textarea {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0f1320;
+      color: var(--text);
+      padding: 8px 10px;
+      font: inherit;
+    }
+    textarea { min-height: 80px; resize: vertical; }
+    button {
+      cursor: pointer;
+      transition: 0.15s ease;
+      background: #11182a;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: #173056;
+      border-color: #264b84;
+    }
+    button.danger {
+      background: #3b1d24;
+      border-color: #6a2b39;
+    }
+    button.ok {
+      background: #173624;
+      border-color: #24573b;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255,255,255,0.02);
+    }
+    .mode.active {
+      outline: 2px solid var(--accent);
+    }
+    .list {
+      max-height: 180px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .list-item {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .list-item:last-child { border-bottom: none; }
+    .small { font-size: 12px; color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .status { color: var(--warn); }
+    .muted { color: var(--muted); }
+    .good { color: var(--ok); }
+    .danger-text { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Indoor Floor Graph Editor</h1>
+    <div class="small">Load a floor image, place nodes, connect them with edges, split edges, join two edges, then export JSON for your Android parser.</div>
+
+    <h2>Floor Metadata</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>Building Code</label>
+          <input id="buildingCode" value="H" />
+        </div>
+        <div>
+          <label>Floor</label>
+          <input id="floorNumber" type="number" value="1" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Image Width</label>
+          <input id="imageWidth" type="number" readonly />
+        </div>
+        <div>
+          <label>Image Height</label>
+          <input id="imageHeight" type="number" readonly />
+        </div>
+      </div>
+      <div style="margin-top:8px;">
+        <label>Floor Plan Image</label>
+        <input id="imageLoader" type="file" accept="image/*" />
+      </div>
+    </div>
+
+    <h2>Node Defaults</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>Node Id Suffix</label>
+          <input id="nodeSuffix" value="H1" />
+        </div>
+        <div>
+          <label>Label</label>
+          <input id="nodeLabel" value="Hallway Junction 1" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Type</label>
+          <select id="nodeType">
+            <option>ROOM</option>
+            <option selected>HALLWAY</option>
+            <option>ELEVATOR</option>
+            <option>STAIRCASE</option>
+            <option>RAMP</option>
+            <option>ENTRY</option>
+            <option>POI</option>
+            <option>ESCALATOR</option>
+          </select>
+        </div>
+        <div>
+          <label>Description</label>
+          <input id="nodeDescription" placeholder="Optional description" />
+        </div>
+      </div>
+      <div class="btn-grid" style="margin-top:8px;">
+        <button id="setAddNodeMode" class="mode primary">Add Node Mode</button>
+        <button id="centerView">Reset View</button>
+      </div>
+      <div class="small" style="margin-top:8px;">
+        In <span class="mono">Add Node</span> mode, click the image to place a node at exact pixel coordinates.
+      </div>
+    </div>
+
+    <h2>Selection</h2>
+    <div class="card">
+      <div class="small">Selected nodes: <span id="selectedNodes" class="mono">none</span></div>
+      <div class="small" style="margin-top:4px;">Selected edges: <span id="selectedEdges" class="mono">none</span></div>
+      <div class="btn-grid" style="margin-top:8px;">
+        <button id="connectNodes" class="ok">Connect 2 Nodes</button>
+        <button id="deleteSelection" class="danger">Delete Selection</button>
+        <button id="splitEdgeMode">Split Edge Mode</button>
+        <button id="joinEdgesBtn">Join 2 Edges</button>
+      </div>
+      <div style="margin-top:8px;">
+        <label>New Joined Edge Accessibility</label>
+        <select id="joinAccessible">
+          <option value="true" selected>Accessible</option>
+          <option value="false">Not Accessible</option>
+        </select>
+      </div>
+      <div class="small" style="margin-top:8px;">
+        <span class="good">Join 2 Edges</span> replaces two selected edges that share one node with one direct edge between the outer endpoints.<br/>
+        <span class="good">Split Edge Mode</span> lets you click an edge, then create a node directly on it, replacing the edge with two new edges.
+      </div>
+    </div>
+
+    <h2>Import / Export</h2>
+    <div class="card">
+      <div class="btn-grid">
+        <button id="exportJson" class="primary">Export JSON</button>
+        <button id="copyJson">Copy JSON</button>
+        <button id="importJsonBtn">Import JSON</button>
+        <button id="clearAll" class="danger">Clear All</button>
+      </div>
+      <div style="margin-top:8px;">
+        <label>JSON Preview</label>
+        <textarea id="jsonPreview" spellcheck="false"></textarea>
+      </div>
+    </div>
+
+    <h2>Graph Summary</h2>
+    <div class="card">
+      <div class="small">Nodes: <span id="nodeCount" class="mono">0</span></div>
+      <div class="small">Edges: <span id="edgeCount" class="mono">0</span></div>
+      <div class="small">Current mode: <span id="modeLabel" class="mono">select</span></div>
+    </div>
+
+    <h2>Nodes</h2>
+    <div class="card">
+      <div id="nodeList" class="list"></div>
+    </div>
+
+    <h2>Edges</h2>
+    <div class="card">
+      <div id="edgeList" class="list"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="toolbar">
+      <span class="pill">Left click: select / act</span>
+      <span class="pill">Ctrl+click: multi-select</span>
+      <span class="pill">Middle mouse / Space+drag: pan</span>
+      <span class="pill">Wheel: zoom</span>
+      <span class="pill">Alt+click node: quick connect mode helper</span>
+      <span class="pill status" id="statusText">Load an image to begin.</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="canvas"></canvas>
+    </div>
+    <div class="footer">
+      <span>Tip: hallway graphing is fastest if you place junction nodes first, then connect them, then add rooms/POIs later.</span>
+    </div>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const state = {
+      image: null,
+      imageName: '',
+      nodes: [],
+      edges: [],
+      selectedNodeIds: [],
+      selectedEdgeIds: [],
+      mode: 'select', // select | add-node | split-edge
+      camera: { x: 40, y: 40, scale: 1 },
+      drag: { active: false, lastX: 0, lastY: 0 },
+      hover: null,
+      spaceDown: false,
+      edgeIdCounter: 1,
+      nodeRadius: 8,
+    };
+
+    const els = {
+      buildingCode: document.getElementById('buildingCode'),
+      floorNumber: document.getElementById('floorNumber'),
+      imageWidth: document.getElementById('imageWidth'),
+      imageHeight: document.getElementById('imageHeight'),
+      imageLoader: document.getElementById('imageLoader'),
+      nodeSuffix: document.getElementById('nodeSuffix'),
+      nodeLabel: document.getElementById('nodeLabel'),
+      nodeType: document.getElementById('nodeType'),
+      nodeDescription: document.getElementById('nodeDescription'),
+      setAddNodeMode: document.getElementById('setAddNodeMode'),
+      splitEdgeMode: document.getElementById('splitEdgeMode'),
+      selectedNodes: document.getElementById('selectedNodes'),
+      selectedEdges: document.getElementById('selectedEdges'),
+      connectNodes: document.getElementById('connectNodes'),
+      deleteSelection: document.getElementById('deleteSelection'),
+      joinEdgesBtn: document.getElementById('joinEdgesBtn'),
+      joinAccessible: document.getElementById('joinAccessible'),
+      exportJson: document.getElementById('exportJson'),
+      copyJson: document.getElementById('copyJson'),
+      importJsonBtn: document.getElementById('importJsonBtn'),
+      clearAll: document.getElementById('clearAll'),
+      jsonPreview: document.getElementById('jsonPreview'),
+      nodeCount: document.getElementById('nodeCount'),
+      edgeCount: document.getElementById('edgeCount'),
+      nodeList: document.getElementById('nodeList'),
+      edgeList: document.getElementById('edgeList'),
+      modeLabel: document.getElementById('modeLabel'),
+      statusText: document.getElementById('statusText'),
+      centerView: document.getElementById('centerView'),
+    };
+
+    function uuidEdge() {
+      return `e${state.edgeIdCounter++}`;
+    }
+
+    function updateStatus(msg) {
+      els.statusText.textContent = msg;
+    }
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      canvas.style.width = rect.width + 'px';
+      canvas.style.height = rect.height + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - state.camera.x) / state.camera.scale,
+        y: (sy - state.camera.y) / state.camera.scale,
+      };
+    }
+
+    function worldToScreen(wx, wy) {
+      return {
+        x: wx * state.camera.scale + state.camera.x,
+        y: wy * state.camera.scale + state.camera.y,
+      };
+    }
+
+    function dist(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.hypot(dx, dy);
+    }
+
+    function pixelDistNodes(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function getFullNodeId(suffix) {
+      return `${els.buildingCode.value}-${els.floorNumber.value}-${suffix}`;
+    }
+
+    function getNodeById(id) {
+      return state.nodes.find(n => n.id === id);
+    }
+
+    function getEdgeById(id) {
+      return state.edges.find(e => e.id === id);
+    }
+
+    function edgeDisplay(e) {
+      return `${e.fromId} ↔ ${e.toId} (${Number(e.weight.toFixed(2))})${e.isAccessible ? '' : ' [not accessible]'}`;
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      els.modeLabel.textContent = mode;
+      document.querySelectorAll('.mode').forEach(btn => btn.classList.remove('active'));
+      if (mode === 'add-node') els.setAddNodeMode.classList.add('active');
+      if (mode === 'split-edge') els.splitEdgeMode.classList.add('active');
+      if (mode === 'select') {
+        els.setAddNodeMode.classList.remove('active');
+        els.splitEdgeMode.classList.remove('active');
+      }
+      updateStatus(`Mode: ${mode}`);
+      draw();
+    }
+
+    function clearSelection() {
+      state.selectedNodeIds = [];
+      state.selectedEdgeIds = [];
+      syncSelectionUi();
+    }
+
+    function syncSelectionUi() {
+      els.selectedNodes.textContent = state.selectedNodeIds.length ? state.selectedNodeIds.join(', ') : 'none';
+      els.selectedEdges.textContent = state.selectedEdgeIds.length ? state.selectedEdgeIds.join(', ') : 'none';
+      refreshLists();
+      draw();
+    }
+
+    function addNodeAt(x, y) {
+      if (!state.image) return updateStatus('Load an image first.');
+      const suffix = els.nodeSuffix.value.trim();
+      const label = els.nodeLabel.value.trim();
+      const type = els.nodeType.value;
+      const description = els.nodeDescription.value.trim() || null;
+
+      if (!suffix) return updateStatus('Node suffix is required.');
+      const id = getFullNodeId(suffix);
+      if (state.nodes.some(n => n.id === id)) {
+        updateStatus(`Node id already exists: ${id}`);
+        return;
+      }
+
+      const node = {
+        id,
+        suffixId: suffix,
+        label: label || suffix,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+        type,
+        floor: Number(els.floorNumber.value),
+        buildingCode: els.buildingCode.value.trim(),
+        description,
+      };
+
+      state.nodes.push(node);
+      state.selectedNodeIds = [node.id];
+      state.selectedEdgeIds = [];
+      updateStatus(`Added node ${node.id} at (${node.x}, ${node.y})`);
+      syncSelectionUi();
+      refreshSummary();
+      autoAdvanceSuffix();
+    }
+
+    function autoAdvanceSuffix() {
+      const v = els.nodeSuffix.value.trim();
+      const m = v.match(/^(.*?)(\d+)$/);
+      if (!m) return;
+      const prefix = m[1];
+      const num = String(Number(m[2]) + 1).padStart(m[2].length, '0');
+      els.nodeSuffix.value = prefix + num;
+    }
+
+    function connectNodes(aId, bId, isAccessible = true) {
+      if (aId === bId) return updateStatus('Cannot connect a node to itself.');
+      const a = getNodeById(aId);
+      const b = getNodeById(bId);
+      if (!a || !b) return updateStatus('Missing node while connecting.');
+      const exists = state.edges.some(e =>
+        (e.fromId === aId && e.toId === bId) || (e.fromId === bId && e.toId === aId)
+      );
+      if (exists) return updateStatus('Edge already exists between those nodes.');
+      const edge = {
+        id: uuidEdge(),
+        fromId: aId,
+        toId: bId,
+        weight: Number(pixelDistNodes(a, b).toFixed(2)),
+        isAccessible,
+      };
+      state.edges.push(edge);
+      state.selectedEdgeIds = [edge.id];
+      updateStatus(`Connected ${aId} ↔ ${bId}`);
+      syncSelectionUi();
+      refreshSummary();
+    }
+
+    function deleteSelection() {
+      if (!state.selectedNodeIds.length && !state.selectedEdgeIds.length) return;
+      const nodeSet = new Set(state.selectedNodeIds);
+      const edgeSet = new Set(state.selectedEdgeIds);
+
+      state.edges = state.edges.filter(e =>
+        !edgeSet.has(e.id) && !nodeSet.has(e.fromId) && !nodeSet.has(e.toId)
+      );
+      state.nodes = state.nodes.filter(n => !nodeSet.has(n.id));
+
+      clearSelection();
+      refreshSummary();
+      updateStatus('Deleted selection.');
+    }
+
+    function nearestNodeAt(world, thresholdPx = 12) {
+      let best = null;
+      let bestD = Infinity;
+      for (const n of state.nodes) {
+        const d = dist(n, world);
+        if (d < bestD) {
+          best = n;
+          bestD = d;
+        }
+      }
+      return best && bestD <= thresholdPx / state.camera.scale ? best : null;
+    }
+
+    function pointToSegmentDistance(p, a, b) {
+      const abx = b.x - a.x, aby = b.y - a.y;
+      const apx = p.x - a.x, apy = p.y - a.y;
+      const ab2 = abx * abx + aby * aby;
+      let t = ab2 === 0 ? 0 : (apx * abx + apy * aby) / ab2;
+      t = Math.max(0, Math.min(1, t));
+      const x = a.x + abx * t, y = a.y + aby * t;
+      return { distance: Math.hypot(p.x - x, p.y - y), point: { x, y }, t };
+    }
+
+    function nearestEdgeAt(world, thresholdPx = 10) {
+      let best = null;
+      let bestD = Infinity;
+      for (const e of state.edges) {
+        const a = getNodeById(e.fromId);
+        const b = getNodeById(e.toId);
+        if (!a || !b) continue;
+        const res = pointToSegmentDistance(world, a, b);
+        if (res.distance < bestD) {
+          best = { edge: e, projected: res.point, t: res.t };
+          bestD = res.distance;
+        }
+      }
+      return best && bestD <= thresholdPx / state.camera.scale ? best : null;
+    }
+
+    function splitEdgeWithNewNode(edgeId, x, y) {
+      const edge = getEdgeById(edgeId);
+      if (!edge) return updateStatus('Edge not found.');
+      const a = getNodeById(edge.fromId);
+      const b = getNodeById(edge.toId);
+      if (!a || !b) return updateStatus('Split failed: missing edge endpoints.');
+
+      const suffix = els.nodeSuffix.value.trim();
+      if (!suffix) return updateStatus('Node suffix is required for split.');
+      const id = getFullNodeId(suffix);
+      if (state.nodes.some(n => n.id === id)) return updateStatus(`Node id already exists: ${id}`);
+
+      const node = {
+        id,
+        suffixId: suffix,
+        label: els.nodeLabel.value.trim() || suffix,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+        type: els.nodeType.value,
+        floor: Number(els.floorNumber.value),
+        buildingCode: els.buildingCode.value.trim(),
+        description: els.nodeDescription.value.trim() || null,
+      };
+
+      state.edges = state.edges.filter(e => e.id !== edgeId);
+      state.nodes.push(node);
+
+      state.edges.push({
+        id: uuidEdge(),
+        fromId: a.id,
+        toId: node.id,
+        weight: Number(pixelDistNodes(a, node).toFixed(2)),
+        isAccessible: edge.isAccessible,
+      });
+      state.edges.push({
+        id: uuidEdge(),
+        fromId: node.id,
+        toId: b.id,
+        weight: Number(pixelDistNodes(node, b).toFixed(2)),
+        isAccessible: edge.isAccessible,
+      });
+
+      state.selectedNodeIds = [node.id];
+      state.selectedEdgeIds = [];
+      updateStatus(`Split edge ${edgeId} with new node ${node.id}`);
+      syncSelectionUi();
+      refreshSummary();
+      autoAdvanceSuffix();
+    }
+
+    function joinSelectedEdges() {
+      if (state.selectedEdgeIds.length !== 2) {
+        return updateStatus('Select exactly 2 edges to join.');
+      }
+      const e1 = getEdgeById(state.selectedEdgeIds[0]);
+      const e2 = getEdgeById(state.selectedEdgeIds[1]);
+      if (!e1 || !e2) return updateStatus('Missing selected edge.');
+
+      const ids1 = [e1.fromId, e1.toId];
+      const ids2 = [e2.fromId, e2.toId];
+      const shared = ids1.find(id => ids2.includes(id));
+      if (!shared) return updateStatus('Selected edges must share one node.');
+      const outer1 = ids1.find(id => id !== shared);
+      const outer2 = ids2.find(id => id !== shared);
+      if (!outer1 || !outer2 || outer1 === outer2) return updateStatus('Invalid edge join.');
+
+      const a = getNodeById(outer1);
+      const b = getNodeById(outer2);
+      if (!a || !b) return updateStatus('Join failed: missing endpoint.');
+
+      const exists = state.edges.some(e => e.id !== e1.id && e.id !== e2.id &&
+        ((e.fromId === outer1 && e.toId === outer2) || (e.fromId === outer2 && e.toId === outer1)));
+      if (exists) return updateStatus('A direct edge already exists between the outer endpoints.');
+
+      state.edges = state.edges.filter(e => e.id !== e1.id && e.id !== e2.id);
+      const newEdge = {
+        id: uuidEdge(),
+        fromId: outer1,
+        toId: outer2,
+        weight: Number((e1.weight + e2.weight).toFixed(2)),
+        isAccessible: els.joinAccessible.value === 'true',
+      };
+      state.edges.push(newEdge);
+
+      state.selectedEdgeIds = [newEdge.id];
+      updateStatus(`Joined edges through ${shared}: ${outer1} ↔ ${outer2}`);
+      syncSelectionUi();
+      refreshSummary();
+    }
+
+    function exportGraphObject() {
+      const obj = {
+        buildingCode: els.buildingCode.value.trim(),
+        floor: Number(els.floorNumber.value),
+        imageWidth: Number(els.imageWidth.value || 0),
+        imageHeight: Number(els.imageHeight.value || 0),
+        imageName: state.imageName || null,
+        nodes: state.nodes.map(n => ({
+          id: n.id,
+          label: n.label,
+          x: n.x,
+          y: n.y,
+          type: n.type,
+          floor: n.floor,
+          buildingCode: n.buildingCode,
+          description: n.description
+        })),
+        edges: state.edges.map(e => ({
+          fromId: e.fromId,
+          toId: e.toId,
+          weight: e.weight,
+          isAccessible: e.isAccessible
+        }))
+      };
+      return obj;
+    }
+
+    function refreshJsonPreview() {
+      els.jsonPreview.value = JSON.stringify(exportGraphObject(), null, 2);
+    }
+
+    function downloadJson() {
+      refreshJsonPreview();
+      const blob = new Blob([els.jsonPreview.value], { type: 'application/json' });
+      const a = document.createElement('a');
+      const building = els.buildingCode.value.trim() || 'building';
+      const floor = els.floorNumber.value || 'floor';
+      a.href = URL.createObjectURL(blob);
+      a.download = `${building}_floor_${floor}_graph.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      updateStatus('Exported JSON.');
+    }
+
+    function importJsonFromText() {
+      try {
+        const obj = JSON.parse(els.jsonPreview.value);
+        els.buildingCode.value = obj.buildingCode ?? 'H';
+        els.floorNumber.value = obj.floor ?? 1;
+        els.imageWidth.value = obj.imageWidth ?? '';
+        els.imageHeight.value = obj.imageHeight ?? '';
+        state.imageName = obj.imageName ?? '';
+        state.nodes = (obj.nodes || []).map(n => ({
+          id: n.id,
+          suffixId: (n.id || '').split('-').slice(2).join('-') || n.label || 'N',
+          label: n.label,
+          x: n.x,
+          y: n.y,
+          type: n.type,
+          floor: n.floor,
+          buildingCode: n.buildingCode,
+          description: n.description ?? null,
+        }));
+        state.edges = (obj.edges || []).map(e => ({
+          id: uuidEdge(),
+          fromId: e.fromId,
+          toId: e.toId,
+          weight: e.weight,
+          isAccessible: e.isAccessible !== false,
+        }));
+        clearSelection();
+        refreshSummary();
+        updateStatus('Imported JSON. Reload the image separately if needed.');
+      } catch (err) {
+        updateStatus('Invalid JSON: ' + err.message);
+      }
+    }
+
+    function refreshSummary() {
+      els.nodeCount.textContent = String(state.nodes.length);
+      els.edgeCount.textContent = String(state.edges.length);
+      refreshJsonPreview();
+      refreshLists();
+      draw();
+    }
+
+    function refreshLists() {
+      els.nodeList.innerHTML = state.nodes.map(n => `
+        <div class="list-item ${state.selectedNodeIds.includes(n.id) ? 'good' : ''}">
+          <div class="mono">${n.id}</div>
+          <div>${n.label} · ${n.type}</div>
+          <div class="small">(${n.x}, ${n.y})</div>
+        </div>
+      `).join('') || '<div class="list-item muted">No nodes yet.</div>';
+
+      els.edgeList.innerHTML = state.edges.map(e => `
+        <div class="list-item ${state.selectedEdgeIds.includes(e.id) ? 'good' : ''}">
+          <div class="mono">${e.id}</div>
+          <div>${edgeDisplay(e)}</div>
+        </div>
+      `).join('') || '<div class="list-item muted">No edges yet.</div>';
+    }
+
+    function drawGrid() {
+      const step = 100;
+      const bounds = getViewBounds();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      for (let x = Math.floor(bounds.minX / step) * step; x <= bounds.maxX; x += step) {
+        const a = worldToScreen(x, bounds.minY);
+        const b = worldToScreen(x, bounds.maxY);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.fillText(String(x), a.x + 3, 12);
+      }
+      for (let y = Math.floor(bounds.minY / step) * step; y <= bounds.maxY; y += step) {
+        const a = worldToScreen(bounds.minX, y);
+        const b = worldToScreen(bounds.maxX, y);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.fillText(String(y), 4, a.y - 3);
+      }
+      ctx.restore();
+    }
+
+    function getViewBounds() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      const a = screenToWorld(0, 0);
+      const b = screenToWorld(w, h);
+      return {
+        minX: Math.min(a.x, b.x),
+        minY: Math.min(a.y, b.y),
+        maxX: Math.max(a.x, b.x),
+        maxY: Math.max(a.y, b.y),
+      };
+    }
+
+    function draw() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      drawGrid();
+
+      if (state.image) {
+        const x = state.camera.x;
+        const y = state.camera.y;
+        const sw = state.image.width * state.camera.scale;
+        const sh = state.image.height * state.camera.scale;
+        ctx.drawImage(state.image, x, y, sw, sh);
+        ctx.strokeStyle = 'rgba(110,168,254,0.7)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, sw, sh);
+      }
+
+      // Edges
+      for (const e of state.edges) {
+        const a = getNodeById(e.fromId);
+        const b = getNodeById(e.toId);
+        if (!a || !b) continue;
+        const sa = worldToScreen(a.x, a.y);
+        const sb = worldToScreen(b.x, b.y);
+        const selected = state.selectedEdgeIds.includes(e.id);
+        ctx.beginPath();
+        ctx.moveTo(sa.x, sa.y);
+        ctx.lineTo(sb.x, sb.y);
+        ctx.strokeStyle = selected ? '#ffd166' : (e.isAccessible ? 'rgba(123,216,143,0.95)' : 'rgba(255,107,107,0.95)');
+        ctx.lineWidth = selected ? 4 : 2;
+        ctx.stroke();
+
+        const mx = (sa.x + sb.x) / 2;
+        const my = (sa.y + sb.y) / 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(mx - 18, my - 9, 36, 18);
+        ctx.fillStyle = '#d8e0ec';
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText(String(Math.round(e.weight)), mx - 12, my + 4);
+      }
+
+      // Nodes
+      for (const n of state.nodes) {
+        const s = worldToScreen(n.x, n.y);
+        const selected = state.selectedNodeIds.includes(n.id);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, state.nodeRadius, 0, Math.PI * 2);
+        ctx.fillStyle = nodeColor(n.type, selected);
+        ctx.fill();
+        ctx.lineWidth = selected ? 3 : 1.5;
+        ctx.strokeStyle = selected ? '#ffd166' : '#0b0f15';
+        ctx.stroke();
+
+        ctx.fillStyle = '#e9edf5';
+        ctx.font = '12px Inter, sans-serif';
+        ctx.fillText(n.label, s.x + 12, s.y - 10);
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillStyle = 'rgba(233,237,245,0.8)';
+        ctx.fillText(`${Math.round(n.x)}, ${Math.round(n.y)}`, s.x + 12, s.y + 6);
+      }
+    }
+
+    function nodeColor(type, selected) {
+      if (selected) return '#ffd166';
+      switch (type) {
+        case 'ROOM': return '#6ea8fe';
+        case 'HALLWAY': return '#f9c74f';
+        case 'ELEVATOR': return '#7bd88f';
+        case 'STAIRCASE': return '#ff6b6b';
+        case 'RAMP': return '#9cfffa';
+        case 'ENTRY': return '#c792ea';
+        case 'POI': return '#f78c6c';
+        case 'ESCALATOR': return '#ff9671';
+        default: return '#cccccc';
+      }
+    }
+
+    function fitImageToView() {
+      if (!state.image) return;
+      const viewW = canvas.clientWidth;
+      const viewH = canvas.clientHeight;
+      const scaleX = (viewW - 80) / state.image.width;
+      const scaleY = (viewH - 80) / state.image.height;
+      state.camera.scale = Math.max(0.1, Math.min(scaleX, scaleY));
+      state.camera.x = (viewW - state.image.width * state.camera.scale) / 2;
+      state.camera.y = (viewH - state.image.height * state.camera.scale) / 2;
+      draw();
+    }
+
+    function handleCanvasClick(evt) {
+      const rect = canvas.getBoundingClientRect();
+      const sx = evt.clientX - rect.left;
+      const sy = evt.clientY - rect.top;
+      const world = screenToWorld(sx, sy);
+
+      if (state.mode === 'add-node') {
+        addNodeAt(world.x, world.y);
+        return;
+      }
+
+      if (state.mode === 'split-edge') {
+        const hit = nearestEdgeAt(world);
+        if (!hit) {
+          updateStatus('No edge close enough to split.');
+          return;
+        }
+        splitEdgeWithNewNode(hit.edge.id, hit.projected.x, hit.projected.y);
+        return;
+      }
+
+      const hitNode = nearestNodeAt(world);
+      if (hitNode) {
+        if (evt.altKey && state.selectedNodeIds.length === 1 && state.selectedNodeIds[0] !== hitNode.id) {
+          connectNodes(state.selectedNodeIds[0], hitNode.id, true);
+          return;
+        }
+        if (evt.ctrlKey || evt.metaKey) {
+          if (state.selectedNodeIds.includes(hitNode.id)) {
+            state.selectedNodeIds = state.selectedNodeIds.filter(id => id !== hitNode.id);
+          } else {
+            state.selectedNodeIds.push(hitNode.id);
+          }
+        } else {
+          state.selectedNodeIds = [hitNode.id];
+          state.selectedEdgeIds = [];
+        }
+        syncSelectionUi();
+        return;
+      }
+
+      const hitEdge = nearestEdgeAt(world);
+      if (hitEdge) {
+        if (evt.ctrlKey || evt.metaKey) {
+          if (state.selectedEdgeIds.includes(hitEdge.edge.id)) {
+            state.selectedEdgeIds = state.selectedEdgeIds.filter(id => id !== hitEdge.edge.id);
+          } else {
+            state.selectedEdgeIds.push(hitEdge.edge.id);
+          }
+        } else {
+          state.selectedEdgeIds = [hitEdge.edge.id];
+          state.selectedNodeIds = [];
+        }
+        syncSelectionUi();
+        return;
+      }
+
+      if (!(evt.ctrlKey || evt.metaKey)) clearSelection();
+      updateStatus(`Pixel: (${Math.round(world.x)}, ${Math.round(world.y)})`);
+    }
+
+    // Events
+    els.imageLoader.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        state.image = img;
+        state.imageName = file.name;
+        els.imageWidth.value = img.width;
+        els.imageHeight.value = img.height;
+        fitImageToView();
+        refreshSummary();
+        updateStatus(`Loaded image ${file.name} (${img.width}×${img.height})`);
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    els.setAddNodeMode.addEventListener('click', () => setMode(state.mode === 'add-node' ? 'select' : 'add-node'));
+    els.splitEdgeMode.addEventListener('click', () => setMode(state.mode === 'split-edge' ? 'select' : 'split-edge'));
+    els.connectNodes.addEventListener('click', () => {
+      if (state.selectedNodeIds.length !== 2) return updateStatus('Select exactly 2 nodes.');
+      connectNodes(state.selectedNodeIds[0], state.selectedNodeIds[1], true);
+    });
+    els.deleteSelection.addEventListener('click', deleteSelection);
+    els.joinEdgesBtn.addEventListener('click', joinSelectedEdges);
+    els.exportJson.addEventListener('click', downloadJson);
+    els.copyJson.addEventListener('click', async () => {
+      refreshJsonPreview();
+      await navigator.clipboard.writeText(els.jsonPreview.value);
+      updateStatus('JSON copied to clipboard.');
+    });
+    els.importJsonBtn.addEventListener('click', importJsonFromText);
+    els.clearAll.addEventListener('click', () => {
+      if (!confirm('Clear all nodes and edges?')) return;
+      state.nodes = [];
+      state.edges = [];
+      clearSelection();
+      refreshSummary();
+      updateStatus('Cleared graph.');
+    });
+    els.centerView.addEventListener('click', fitImageToView);
+
+    canvas.addEventListener('click', handleCanvasClick);
+
+    canvas.addEventListener('mousedown', (evt) => {
+      const pan = evt.button === 1 || state.spaceDown;
+      if (!pan) return;
+      state.drag.active = true;
+      state.drag.lastX = evt.clientX;
+      state.drag.lastY = evt.clientY;
+      canvas.style.cursor = 'grabbing';
+    });
+    window.addEventListener('mousemove', (evt) => {
+      if (!state.drag.active) return;
+      const dx = evt.clientX - state.drag.lastX;
+      const dy = evt.clientY - state.drag.lastY;
+      state.drag.lastX = evt.clientX;
+      state.drag.lastY = evt.clientY;
+      state.camera.x += dx;
+      state.camera.y += dy;
+      draw();
+    });
+    window.addEventListener('mouseup', () => {
+      state.drag.active = false;
+      canvas.style.cursor = 'crosshair';
+    });
+
+    canvas.addEventListener('wheel', (evt) => {
+      evt.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = evt.clientX - rect.left;
+      const sy = evt.clientY - rect.top;
+      const before = screenToWorld(sx, sy);
+      const zoomFactor = evt.deltaY < 0 ? 1.1 : 0.9;
+      state.camera.scale = Math.max(0.05, Math.min(12, state.camera.scale * zoomFactor));
+      state.camera.x = sx - before.x * state.camera.scale;
+      state.camera.y = sy - before.y * state.camera.scale;
+      draw();
+    }, { passive: false });
+
+    window.addEventListener('keydown', (evt) => {
+      if (evt.code === 'Space') {
+        state.spaceDown = true;
+        canvas.style.cursor = 'grab';
+      }
+      if (evt.key === 'Delete') deleteSelection();
+      if (evt.key === 'Escape') {
+        clearSelection();
+        setMode('select');
+      }
+    });
+    window.addEventListener('keyup', (evt) => {
+      if (evt.code === 'Space') {
+        state.spaceDown = false;
+        canvas.style.cursor = 'crosshair';
+      }
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+    refreshSummary();
+  </script>
+</body>
+</html>
